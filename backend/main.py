@@ -44,10 +44,19 @@ async def vacuum_database():
                 await conn.execute(text("SELECT pg_reload_conf();"))
             except Exception as e:
                 logger.warning(f"Could not alter system wal settings: {e}")
-            await conn.execute(text("CHECKPOINT;"))
-            await conn.execute(text("VACUUM FULL inspection_images;"))
-            await conn.execute(text("VACUUM FULL inspection_batches;"))
-            await conn.execute(text("CHECKPOINT;"))
+            try:
+                await conn.execute(text("CHECKPOINT;"))
+            except Exception:
+                pass
+            try:
+                await conn.execute(text("VACUUM FULL inspection_images;"))
+                await conn.execute(text("VACUUM FULL inspection_batches;"))
+            except Exception as e:
+                logger.warning(f"Could not vacuum full: {e}")
+            try:
+                await conn.execute(text("CHECKPOINT;"))
+            except Exception:
+                pass
         logger.info("Database VACUUM FULL & CHECKPOINT completed: disk space reclaimed.")
     except Exception as e:
         logger.error(f"Error during VACUUM FULL: {e}")

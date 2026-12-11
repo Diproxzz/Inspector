@@ -1,4 +1,6 @@
+import asyncio
 import os
+import time
 import uvicorn
 
 try:
@@ -9,20 +11,42 @@ except Exception as e:
     gr = None
     print(f"Optional spaces/gradio import skipped: {e}")
 
-from backend.main import app
+from fastapi.responses import FileResponse
+from backend.database import init_db
+from backend.main import app as backend_app
 
-if spaces is not None:
+if spaces is not None and gr is not None:
     @spaces.GPU
     def _zerogpu_noop():
         return "ok"
 
-    if gr is not None:
-        with gr.Blocks() as _hf_demo:
-            _btn = gr.Button("Run")
-            _btn.click(_zerogpu_noop)
-        app = gr.mount_gradio_app(app, _hf_demo, path="/hf-gradio")
+    with gr.Blocks() as _hf_demo:
+        _btn = gr.Button("Inspector")
+        _btn.click(_zerogpu_noop)
 
-if __name__ == "__main__":
-    port = int(os.environ.get("GRADIO_SERVER_PORT") or os.environ.get("PORT") or 7860)
-    print(f"Starting uvicorn on port {port} (GRADIO_SERVER_PORT={os.environ.get('GRADIO_SERVER_PORT')}, PORT={os.environ.get('PORT')})")
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    # Initialize SQLite tables before launching
+    asyncio.run(init_db())
+
+    # Let ZeroGPU's patched Gradio.launch() manage port 7860 cleanly
+    _hf_demo.launch(server_name="0.0.0.0", server_port=7860, prevent_thread_lock=True)
+
+    # Prepend FastAPI /api/* routes and frontend/index.html ahead of Gradio's default "/" route
+    frontend_index = os.path.join(os.path.dirname(__file__), "frontend", "index.html")
+
+    async def _serve_index():
+        return FileResponse(frontend_index)
+
+    api_routes = [r for r in backend_app.routes if getattr(r, "path", "").startswith("/api")]
+    for r in reversed(api_routes):
+        _hf_demo.app.router.routes.insert(0, r)
+
+    _hf_demo.app.add_api_route("/", _serve_index, methods=["GET"], include_in_schema=False)
+    # Move our "/" route to index 0 so it takes precedence over Gradio's "/"
+    _hf_demo.app.router.routes.insert(0, _hf_demo.app.router.routes.pop())
+
+    while True:
+        time.sleep(3600)
+
+elif __name__ == "__main__":
+    port = int(os.environ.get("PORT", 7860))
+    uvicorn.run(backend_app, host="0.0.0.0", port=port)

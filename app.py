@@ -18,19 +18,22 @@ from backend.main import app as backend_app
 if spaces is not None and gr is not None:
     @spaces.GPU
     def _zerogpu_noop():
-        return "ok"
+        return None
 
     with gr.Blocks() as _hf_demo:
         _btn = gr.Button("Inspector")
         _btn.click(_zerogpu_noop)
 
-    # Initialize SQLite tables before launching
     asyncio.run(init_db())
 
-    # Let ZeroGPU's patched Gradio.launch() manage port 7860 cleanly
-    _hf_demo.launch(server_name="0.0.0.0", server_port=7860, prevent_thread_lock=True)
+    # Disable Gradio's Node SSR proxy so FastAPI serves "/" and "/api/*" directly
+    _hf_demo.launch(
+        server_name="0.0.0.0",
+        server_port=7860,
+        ssr_mode=False,
+        prevent_thread_lock=True,
+    )
 
-    # Prepend FastAPI /api/* routes and frontend/index.html ahead of Gradio's default "/" route
     frontend_index = os.path.join(os.path.dirname(__file__), "frontend", "index.html")
 
     async def _serve_index():
@@ -41,7 +44,6 @@ if spaces is not None and gr is not None:
         _hf_demo.app.router.routes.insert(0, r)
 
     _hf_demo.app.add_api_route("/", _serve_index, methods=["GET"], include_in_schema=False)
-    # Move our "/" route to index 0 so it takes precedence over Gradio's "/"
     _hf_demo.app.router.routes.insert(0, _hf_demo.app.router.routes.pop())
 
     while True:

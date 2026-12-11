@@ -1,3 +1,13 @@
+---
+title: Inspector QC
+emoji: 📋
+colorFrom: blue
+colorTo: indigo
+sdk: gradio
+app_file: app.py
+pinned: false
+---
+
 # Automated QC Inspection Report Builder
 
 Automated Quality Control (QC) Image-to-Excel A4 Inspection Report Builder built with FastAPI, PostgreSQL, and a Tailwind CSS / Vanilla JS frontend.
@@ -97,14 +107,12 @@ docker compose down
 
 ---
 
-### Option 3: Deploy to Railway
+### Option 3: Deploy to Hugging Face Spaces (Free, Wake-on-Visit)
 
-1. Go to [Railway.app](https://railway.app).
-2. Click **New Project** -> **Deploy from GitHub repo** -> Select `Inspector`.
-3. Click **+ New** -> **Database** -> **PostgreSQL**.
-4. In your Web Service settings under **Variables**, set:
-   - `DATABASE_URL`: `${{Postgres.DATABASE_URL}}`
-5. Railway will automatically detect the `Dockerfile` or `requirements.txt` and deploy.
+1. Go to [Hugging Face Spaces](https://huggingface.co/spaces) and click **New Space**.
+2. Choose **Docker** as the Space SDK and **CPU basic (16 GB RAM)** (Free).
+3. Push this repository to your Space's Git remote (or connect/upload via the Hugging Face UI).
+4. The Space automatically runs the `Dockerfile` on port `7860` using zero-config SQLite (`/tmp/inspector_qc.db`) with automatic 1-hour batch cleanup. It sleeps when idle and wakes automatically when visited.
 
 ---
 

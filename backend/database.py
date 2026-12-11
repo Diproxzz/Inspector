@@ -1,11 +1,13 @@
 import os
+import tempfile
 import uuid
 from datetime import datetime
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from sqlalchemy import String, Integer, SmallInteger, Numeric, Boolean, LargeBinary, DateTime, ForeignKey, Index, text
+from sqlalchemy import String, Integer, SmallInteger, Numeric, Boolean, LargeBinary, DateTime, ForeignKey, Index, text, event
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/inspector_qc")
+_default_sqlite_path = os.path.join(tempfile.gettempdir(), "inspector_qc.db").replace("\\", "/")
+DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite+aiosqlite:///{_default_sqlite_path}")
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+asyncpg://", 1)
 elif DATABASE_URL.startswith("postgresql://") and not DATABASE_URL.startswith("postgresql+asyncpg://"):
@@ -14,7 +16,19 @@ elif DATABASE_URL.startswith("postgresql://") and not DATABASE_URL.startswith("p
 if "sslmode=" in DATABASE_URL:
     DATABASE_URL = DATABASE_URL.replace("sslmode=require", "ssl=require").replace("sslmode=prefer", "ssl=prefer")
 
-engine = create_async_engine(DATABASE_URL, echo=False, pool_size=10, max_overflow=20)
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
+if IS_SQLITE:
+    engine = create_async_engine(DATABASE_URL, echo=False)
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+else:
+    engine = create_async_engine(DATABASE_URL, echo=False, pool_size=10, max_overflow=20)
+
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
 class Base(DeclarativeBase):

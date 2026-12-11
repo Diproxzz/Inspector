@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, update, text
 from pydantic import BaseModel
 
-from backend.database import AsyncSessionLocal, InspectionBatch, InspectionImage, init_db, engine
+from backend.database import AsyncSessionLocal, InspectionBatch, InspectionImage, init_db, engine, IS_SQLITE, DATABASE_URL
 from backend.compressor import compress_image_pipeline
 from backend.classifier import classifier_service, CATEGORY_MAP, resolve_section
 from backend.xlsx_builder import generate_qc_inspection_workbook
@@ -34,10 +34,14 @@ app.add_middleware(
 batch_progress_events = {}
 
 async def vacuum_database():
-    """Reclaims physical disk space back to the OS volume using VACUUM FULL, WAL tuning, and CHECKPOINT."""
+    """Reclaims physical disk space back to the OS volume using VACUUM (SQLite) or VACUUM FULL (Postgres)."""
     try:
         async with engine.connect() as conn:
             await conn.execution_options(isolation_level="AUTOCOMMIT")
+            if IS_SQLITE:
+                await conn.execute(text("VACUUM;"))
+                logger.info("SQLite VACUUM completed: disk space reclaimed.")
+                return
             try:
                 await conn.execute(text("ALTER SYSTEM SET max_wal_size = '64MB';"))
                 await conn.execute(text("ALTER SYSTEM SET min_wal_size = '32MB';"))
@@ -506,8 +510,19 @@ async def delete_batch(batch_id: uuid.UUID, background_tasks: BackgroundTasks):
 
 @app.get("/api/maintenance/storage-stats")
 async def get_storage_stats():
-    """Returns exact breakdown of PostgreSQL disk usage: tables, toast, and WAL."""
+    """Returns exact breakdown of database disk usage."""
     try:
+        if IS_SQLITE:
+            db_path = DATABASE_URL.split("///", 1)[-1]
+            size_bytes = os.path.getsize(db_path) if os.path.exists(db_path) else 0
+            return {
+                "status": "ok",
+                "backend": "sqlite",
+                "stats": {
+                    "db_size": f"{size_bytes / (1024 * 1024):.2f} MB",
+                    "db_path": db_path,
+                },
+            }
         async with engine.connect() as conn:
             q = """
             SELECT 
